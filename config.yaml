@@ -1,0 +1,40 @@
+# ===============================
+# WatchTower Configuration
+# ===============================
+
+monitor:
+  paths:
+    - path: /etc
+      recursive: true
+      severity: critical
+
+ignore:
+  patterns:
+    - "*.log"
+    - "*.tmp"
+    - "__pycache__"
+    - "*.pyc"
+
+  hidden_files: false
+  system_files: false
+
+hashing:
+  algorithm: sha256
+  chunk_size: 65536
+
+alerts:
+  console: true
+  log_file: true
+  log_level: INFO
+
+database:
+  url: sqlite:///watchtower.db
+  auto_initialize: true
+
+performance:
+  skip_hash_if_metadata_unchanged: true
+  follow_symlinks: false
+
+security:
+  protect_baseline: false
+  strict_permission_check: true
