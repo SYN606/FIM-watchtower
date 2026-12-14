@@ -1,10 +1,9 @@
 import hashlib
 import hmac
 from pathlib import Path
-from typing import Optional
 
 
-def get_hasher(algorithm: str) -> "hashlib._Hash":
+def get_hasher(algorithm: str) -> hashlib._Hash:
     """
     Returns a hashlib-compatible hash object.
     Uses string forward reference to avoid Pylance issues.
@@ -19,7 +18,7 @@ def calculate_file_hash(
     file_path: str | Path,
     algorithm: str = "sha256",
     chunk_size: int = 65536,
-) -> Optional[str]:
+) -> str | None:
     """
     Calculates hash of a file using chunked reading.
     Returns hex digest or None if file cannot be read.
@@ -39,7 +38,7 @@ def calculate_file_hash(
 
         return hasher.hexdigest()
 
-    except (PermissionError, OSError, IOError):
+    except (PermissionError, OSError):
         return None
 
 
@@ -81,3 +80,4 @@ def supported_algorithms() -> list[str]:
     Returns available hashing algorithms on current system.
     """
     return sorted(hashlib.algorithms_available)
+

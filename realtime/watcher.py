@@ -1,6 +1,7 @@
-from watchdog.observers import Observer
-from watchdog.events import FileSystemEventHandler
 import time
+
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 
 class WatchHandler(FileSystemEventHandler):
@@ -11,13 +12,15 @@ class WatchHandler(FileSystemEventHandler):
         self.logger.warning(f"REALTIME EVENT | {event.event_type} | {event.src_path}")
 
 
-def start_watch(path: str, logger):
+def start_watch(paths: list[str], logger):
     observer = Observer()
     handler = WatchHandler(logger)
-    observer.schedule(handler, path, recursive=True)
+    
+    for path in paths:
+        observer.schedule(handler, path, recursive=True)
+        logger.info(f"Watching {path} in real-time...")
+        
     observer.start()
-
-    logger.info(f"Watching {path} in real-time...")
 
     try:
         while True:

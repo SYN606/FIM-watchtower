@@ -1,7 +1,8 @@
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any
+
 from colorama import Fore, Style, init
 
 init(autoreset=True)
@@ -63,7 +64,7 @@ def setup_logger(
     return logger
 
 
-def log_scan_results(logger: logging.Logger, results: Dict[str, Any]) -> None:
+def log_scan_results(logger: logging.Logger, results: dict[str, Any]) -> None:
     total_events = 0
 
     for category, events in results.items():
@@ -71,7 +72,7 @@ def log_scan_results(logger: logging.Logger, results: Dict[str, Any]) -> None:
             total_events += 1
 
             severity = event.get("severity", "INFO")
-            path = event.get("path", "Unknown")
+            path = event.get("path") or f"{event.get('key')}\\{event.get('value_name')}"
 
             message = f"{category.upper()} | {path}"
 

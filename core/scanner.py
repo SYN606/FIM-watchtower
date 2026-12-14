@@ -1,19 +1,40 @@
+import fnmatch
 import os
 import stat
-import fnmatch
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Any
 
 from core.hashing import calculate_file_hash
+from core.windows import (
+    IS_WINDOWS,
+    get_ntfs_alternate_streams,
+    get_windows_file_attributes,
+)
 
 # ===============================
 # Permission Formatter
 # ===============================
 
 
-def get_file_permissions(file_path: Path) -> str:
+def get_file_permissions(file_path: Path, scan_ads: bool = True) -> str:
     try:
-        return stat.filemode(file_path.stat().st_mode)
+        mode_str = stat.filemode(file_path.stat().st_mode)
+        if IS_WINDOWS:
+            details = []
+            win_attrs = get_windows_file_attributes(file_path)
+            if win_attrs:
+                details.append(f"ATTR:[{','.join(win_attrs)}]")
+
+            if scan_ads:
+                streams = get_ntfs_alternate_streams(file_path)
+                if streams:
+                    stream_names = [s["name"] for s in streams]
+                    details.append(f"ADS:[{','.join(stream_names)}]")
+
+            if details:
+                return f"{mode_str} {' '.join(details)}"
+
+        return mode_str
     except OSError:
         return "unknown"
 
@@ -24,7 +45,7 @@ def get_file_permissions(file_path: Path) -> str:
 
 
 def should_ignore(path: Path,
-                  ignore_patterns: List[str],
+                  ignore_patterns: list[str],
                   ignore_hidden: bool = False) -> bool:
 
     # Hidden files
@@ -48,7 +69,8 @@ def should_ignore(path: Path,
 def collect_metadata(
     file_path: Path,
     algorithm: str,
-) -> Optional[Dict[str, Any]]:
+    scan_ads: bool = True,
+) -> dict[str, Any] | None:
 
     try:
         stat_info = file_path.stat()
@@ -57,12 +79,21 @@ def collect_metadata(
         if file_hash is None:
             return None
 
-        return {
+        metadata: dict[str, Any] = {
             "hash": file_hash,
             "size": stat_info.st_size,
             "mtime": stat_info.st_mtime,
-            "permissions": get_file_permissions(file_path),
+            "permissions": get_file_permissions(file_path, scan_ads=scan_ads),
         }
+
+        if IS_WINDOWS:
+            metadata["attributes"] = get_windows_file_attributes(file_path)
+            if scan_ads:
+                streams = get_ntfs_alternate_streams(file_path)
+                if streams:
+                    metadata["streams"] = streams
+
+        return metadata
 
     except (PermissionError, OSError):
         return None
@@ -75,12 +106,13 @@ def collect_metadata(
 
 def scan_directory(
     directory: str | Path,
-    ignore_patterns: Optional[List[str]] = None,
+    ignore_patterns: list[str] | None = None,
     recursive: bool = True,
     algorithm: str = "sha256",
     follow_symlinks: bool = False,
     ignore_hidden: bool = False,
-) -> Dict[str, Dict[str, Any]]:
+    scan_ads: bool = True,
+) -> dict[str, dict[str, Any]]:
     """
     Advanced directory scanner.
 
@@ -90,18 +122,27 @@ def scan_directory(
             hash,
             size,
             mtime,
-            permissions
+            permissions,
+            [attributes],
+            [streams]
         }
     }
     """
 
     directory = Path(directory)
-    results: Dict[str, Dict[str, Any]] = {}
+    results: dict[str, dict[str, Any]] = {}
 
     if not directory.exists():
-        raise FileNotFoundError(f"Directory does not exist: {directory}")
+        raise FileNotFoundError(f"Path does not exist: {directory}")
 
     ignore_patterns = ignore_patterns or []
+
+    if directory.is_file():
+        if not should_ignore(directory, ignore_patterns, ignore_hidden):
+            metadata = collect_metadata(directory, algorithm, scan_ads=scan_ads)
+            if metadata:
+                results[str(directory)] = metadata
+        return results
 
     # ===============================
     # Recursive Mode
@@ -129,7 +170,7 @@ def scan_directory(
                 if not follow_symlinks and file_path.is_symlink():
                     continue
 
-                metadata = collect_metadata(file_path, algorithm)
+                metadata = collect_metadata(file_path, algorithm, scan_ads=scan_ads)
                 if metadata:
                     results[str(file_path)] = metadata
 
@@ -147,7 +188,7 @@ def scan_directory(
                 if not follow_symlinks and item.is_symlink():
                     continue
 
-                metadata = collect_metadata(item, algorithm)
+                metadata = collect_metadata(item, algorithm, scan_ads=scan_ads)
                 if metadata:
                     results[str(item)] = metadata
 

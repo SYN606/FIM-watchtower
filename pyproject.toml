@@ -1,7 +1,7 @@
 [project]
 name = "watchtower"
 version = "0.1.0"
-description = "Add your description here"
+description = "Cross-platform File Integrity Monitoring (FIM) tool with Windows Registry and NTFS ADS support"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [

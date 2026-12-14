@@ -1,10 +1,10 @@
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Any
 
 
 def determine_severity(
     file_path: str,
-    critical_paths: Optional[List[str]] = None,
+    critical_paths: list[str] | None = None,
     default: str = "WARNING",
 ) -> str:
     """
@@ -21,17 +21,17 @@ def determine_severity(
             if path.resolve().as_posix().startswith(
                     Path(critical).resolve().as_posix()):
                 return "CRITICAL"
-        except Exception:
+        except (OSError, ValueError):
             continue
 
     return default
 
 
 def compare_scans(
-    baseline: Dict[str, Dict[str, Any]],
-    current: Dict[str, Dict[str, Any]],
-    critical_paths: Optional[List[str]] = None,
-) -> Dict[str, List[Dict[str, Any]]]:
+    baseline: dict[str, dict[str, Any]],
+    current: dict[str, dict[str, Any]],
+    critical_paths: list[str] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
     """
     Compares two scan snapshots.
 
@@ -41,15 +41,19 @@ def compare_scans(
         "deleted": [...],
         "modified": [...],
         "permission_changed": [...],
+        "attributes_changed": [...],
+        "streams_changed": [...],
         "metadata_changed": [...]
     }
     """
 
-    results: Dict[str, List[Dict[str, Any]]] = {
+    results: dict[str, list[dict[str, Any]]] = {
         "added": [],
         "deleted": [],
         "modified": [],
         "permission_changed": [],
+        "attributes_changed": [],
+        "streams_changed": [],
         "metadata_changed": [],
     }
 
@@ -93,19 +97,44 @@ def compare_scans(
                 "old_size": base_meta["size"],
                 "new_size": curr_meta["size"],
             })
-            continue
 
         if perm_changed:
-            results["permission_changed"].append({
-                "path":
-                path,
-                "severity":
-                severity,
-                "old_permissions":
-                base_meta["permissions"],
-                "new_permissions":
-                curr_meta["permissions"],
-            })
+            old_perm = base_meta["permissions"]
+            new_perm = curr_meta["permissions"]
+
+            # Check if change was specifically Windows attributes or NTFS streams
+            ads_changed = ("ADS:" in old_perm or "ADS:" in new_perm) and (
+                "ADS:" not in old_perm or "ADS:" not in new_perm or
+                old_perm.split("ADS:")[1] != new_perm.split("ADS:")[1]
+            )
+            attr_changed = ("ATTR:" in old_perm or "ATTR:" in new_perm) and (
+                "ATTR:" not in old_perm or "ATTR:" not in new_perm or
+                old_perm.split("ATTR:")[1].split(" ")[0] != new_perm.split("ATTR:")[1].split(" ")[0]
+            )
+
+            if ads_changed:
+                results["streams_changed"].append({
+                    "path": path,
+                    "severity": "CRITICAL",  # ADS changes on Windows are high risk
+                    "old_permissions": old_perm,
+                    "new_permissions": new_perm,
+                })
+
+            if attr_changed:
+                results["attributes_changed"].append({
+                    "path": path,
+                    "severity": severity,
+                    "old_permissions": old_perm,
+                    "new_permissions": new_perm,
+                })
+
+            if not ads_changed and not attr_changed:
+                results["permission_changed"].append({
+                    "path": path,
+                    "severity": severity,
+                    "old_permissions": old_perm,
+                    "new_permissions": new_perm,
+                })
 
         if size_changed or mtime_changed:
             results["metadata_changed"].append({

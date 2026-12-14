@@ -4,9 +4,26 @@
 
 monitor:
   paths:
+    # Windows system network and driver configs (hosts file, etc.)
+    - path: "%SystemRoot%\\System32\\drivers\\etc"
+      recursive: true
+      severity: critical
+
+    # Linux system configuration (gracefully skipped if on Windows)
     - path: /etc
       recursive: true
       severity: critical
+
+windows:
+  # Inspect NTFS Alternate Data Streams 
+  scan_alternate_data_streams: true
+
+  # Registry Integrity Monitoring 
+  registry_keys:
+    - "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+    - "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce"
+    - "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+
 
 ignore:
   patterns:

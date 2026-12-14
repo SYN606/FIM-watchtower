@@ -1,24 +1,24 @@
-from datetime import datetime
-from typing import Dict, Any
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
-    create_engine,
-    String,
-    Integer,
-    Float,
     DateTime,
+    Float,
     ForeignKey,
+    Integer,
+    String,
+    create_engine,
     select,
 )
 from sqlalchemy.orm import (
-    declarative_base,
-    sessionmaker,
     Mapped,
+    declarative_base,
     mapped_column,
     relationship,
+    sessionmaker,
 )
 
-from utils.config_loader import load_config, get_database_url
+from utils.config_loader import get_database_url, load_config
 
 # Database Setup (Dynamic URL)
 
@@ -37,13 +37,19 @@ class ScanRecord(Base):
     __tablename__ = "scans"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    timestamp: Mapped[datetime] = mapped_column(DateTime,
-                                                default=datetime.utcnow,
-                                                nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
 
     files = relationship("FileRecord",
                          back_populates="scan",
                          cascade="all, delete")
+
+    registry_records = relationship("RegistryRecord",
+                                    back_populates="scan",
+                                    cascade="all, delete")
 
 
 class FileRecord(Base):
@@ -65,6 +71,24 @@ class FileRecord(Base):
     scan = relationship("ScanRecord", back_populates="files")
 
 
+class RegistryRecord(Base):
+    __tablename__ = "registry_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    scan_id: Mapped[int] = mapped_column(Integer,
+                                         ForeignKey("scans.id",
+                                                    ondelete="CASCADE"),
+                                         nullable=False)
+
+    key: Mapped[str] = mapped_column(String, nullable=False)
+    value_name: Mapped[str] = mapped_column(String, nullable=False)
+    data: Mapped[str] = mapped_column(String, nullable=False)
+    hash: Mapped[str] = mapped_column(String, nullable=False)
+
+    scan = relationship("ScanRecord", back_populates="registry_records")
+
+
 # Initialize DB
 
 
@@ -75,9 +99,12 @@ def init_db():
 # Save New Scan (No Deletion)
 
 
-def save_scan(files: Dict[str, Dict[str, Any]]) -> int:
+def save_scan(
+    files: dict[str, dict[str, Any]],
+    registry: dict[str, dict[str, Any]] | None = None,
+) -> int:
     """
-    Saves a new scan snapshot.
+    Saves a new scan snapshot (files and optional Windows registry snapshot).
     Returns scan_id.
     """
 
@@ -97,6 +124,18 @@ def save_scan(files: Dict[str, Dict[str, Any]]) -> int:
             )
             session.add(record)
 
+        if registry:
+            for key, val_dict in registry.items():
+                for val_name, val_info in val_dict.items():
+                    reg_record = RegistryRecord(
+                        scan_id=new_scan.id,
+                        key=key,
+                        value_name=val_name,
+                        data=str(val_info.get("data", "")),
+                        hash=str(val_info.get("hash", "")),
+                    )
+                    session.add(reg_record)
+
         session.commit()
         return new_scan.id
 
@@ -104,7 +143,7 @@ def save_scan(files: Dict[str, Dict[str, Any]]) -> int:
 # Get Latest Baseline
 
 
-def get_latest_scan() -> Dict[str, Dict[str, Any]]:
+def get_latest_scan() -> dict[str, dict[str, Any]]:
     """
     Returns latest scan snapshot as dictionary.
     """
@@ -128,6 +167,31 @@ def get_latest_scan() -> Dict[str, Dict[str, Any]]:
             }
 
         return baseline
+
+
+def get_latest_registry_scan() -> dict[str, dict[str, Any]]:
+    """
+    Returns latest Windows registry scan snapshot as nested dictionary:
+    { key: { value_name: { 'data': ..., 'hash': ... } } }
+    """
+    with SessionLocal() as session:
+        latest_scan = session.execute(
+            select(ScanRecord).order_by(
+                ScanRecord.id.desc())).scalars().first()
+
+        if not latest_scan or not latest_scan.registry_records:
+            return {}
+
+        reg_baseline: dict[str, dict[str, Any]] = {}
+        for r in latest_scan.registry_records:
+            if r.key not in reg_baseline:
+                reg_baseline[r.key] = {}
+            reg_baseline[r.key][r.value_name] = {
+                "data": r.data,
+                "hash": r.hash,
+            }
+
+        return reg_baseline
 
 
 # Check If Any Scan Exists

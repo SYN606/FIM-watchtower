@@ -1,14 +1,33 @@
+import os
+import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
+
 import yaml
+
+IS_WINDOWS = sys.platform == "win32"
 
 # ===============================
 # Default Configuration
 # ===============================
 
-DEFAULT_CONFIG: Dict[str, Any] = {
+DEFAULT_CONFIG: dict[str, Any] = {
     "monitor": {
-        "paths": []
+        "paths": [
+            {
+                "path": "%SystemRoot%\\System32\\drivers\\etc" if IS_WINDOWS else "/etc",
+                "recursive": True,
+                "severity": "critical",
+            }
+        ]
+    },
+    "windows": {
+        "scan_alternate_data_streams": True,
+        "registry_keys": [
+            "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+            "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        ]
     },
     "ignore": {
         "patterns": [],
@@ -41,8 +60,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 # Deep Merge Utility
 
 
-def deep_merge(default: Dict[str, Any], override: Dict[str,
-                                                       Any]) -> Dict[str, Any]:
+def deep_merge(default: dict[str, Any], override: dict[str,
+                                                       Any]) -> dict[str, Any]:
     """
     Recursively merge user config into defaults.
     """
@@ -61,7 +80,7 @@ def deep_merge(default: Dict[str, Any], override: Dict[str,
 # Load Config File
 
 
-def load_config(config_path: str = "config.yaml") -> Dict[str, Any]:
+def load_config(config_path: str = "config.yaml") -> dict[str, Any]:
     path = Path(config_path)
 
     if not path.exists():
@@ -79,25 +98,41 @@ def load_config(config_path: str = "config.yaml") -> Dict[str, Any]:
 # Accessors
 
 
-def get_monitor_paths(config: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return config.get("monitor", {}).get("paths", [])
+def get_monitor_paths(config: dict[str, Any]) -> list[dict[str, Any]]:
+    raw_paths = config.get("monitor", {}).get("paths", [])
+    expanded_paths = []
+    for entry in raw_paths:
+        item = entry.copy()
+        raw_p = item.get("path", "")
+        if raw_p:
+            item["path"] = os.path.expandvars(os.path.expanduser(raw_p))
+        expanded_paths.append(item)
+    return expanded_paths
 
 
-def get_ignore_patterns(config: Dict[str, Any]) -> List[str]:
+def get_ignore_patterns(config: dict[str, Any]) -> list[str]:
     return config.get("ignore", {}).get("patterns", [])
 
 
-def get_hash_algorithm(config: Dict[str, Any]) -> str:
+def get_hash_algorithm(config: dict[str, Any]) -> str:
     return config.get("hashing", {}).get("algorithm", "sha256")
 
 
-def get_chunk_size(config: Dict[str, Any]) -> int:
+def get_chunk_size(config: dict[str, Any]) -> int:
     return config.get("hashing", {}).get("chunk_size", 65536)
 
 
-def get_database_url(config: Dict[str, Any]) -> str:
+def get_database_url(config: dict[str, Any]) -> str:
     return config.get("database", {}).get("url", "sqlite:///watchtower.db")
 
 
-def should_follow_symlinks(config: Dict[str, Any]) -> bool:
+def should_follow_symlinks(config: dict[str, Any]) -> bool:
     return config.get("performance", {}).get("follow_symlinks", False)
+
+
+def get_registry_keys(config: dict[str, Any]) -> list[str]:
+    return config.get("windows", {}).get("registry_keys", [])
+
+
+def should_scan_ads(config: dict[str, Any]) -> bool:
+    return config.get("windows", {}).get("scan_alternate_data_streams", True)
